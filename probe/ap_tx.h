@@ -218,7 +218,11 @@ static UInt32 gTxhShift = 0;           /* 0 for FW_HDR_351, 4 for FW_HDR_410 */
  * ant0/ant1). So force ANT1 for the 4318; leave every other chip on b43's default. gBus is in scope
  * at every expansion site in ap_shim.c. (A general fix would derive this from the live RX-diversity
  * tally rather than hardcode ANT1; this gets the 4318 on the air first.) */
-#define AP_TX_ANT   ((gBus.chipId == 0x4318UL) ? B43_TXH_PHY_ANT1 : B43_TXH_PHY_ANT01AUTO)
+/* Apple's own 4318 (PCI subsystem vendor 0x106B) is wired the other way round: on a PowerBook6,7 13164 good
+ * frames arrived on ANT0 and 49 on ANT1, while TX forced to ANT1 lost a quarter of its frames even at
+ * 1 Mbps. ApShimFindCard sets this from the subsystem vendor, before anything is transmitted. */
+static UInt16 gApTxAnt4318 = B43_TXH_PHY_ANT1;
+#define AP_TX_ANT   ((gBus.chipId == 0x4318UL) ? gApTxAnt4318 : B43_TXH_PHY_ANT01AUTO)
 #define B43_TXH_EFT_FB_CCK     0x00
 #define B43_CCK_RATE_1MB       0x02        /* units of 500 kbps; the PLCP formula confirms it */
 #define B43_CCK_RATECODE_1MB   0x0A

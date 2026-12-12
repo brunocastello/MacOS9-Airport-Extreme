@@ -524,6 +524,15 @@ static void ApShimFindCard(void)
     if(gShimMapErr != noErr) return;
     if(gBus.bar0 == 0) { gShimMapErr = paramErr; return; }
 
+    {   /* Which antenna a 4318 transmits on depends on who built the board (ap_tx.h). */
+        UInt16 subVendor = 0;
+        if(ExpMgrConfigReadWord(&gBus.node,(LogicalAddress)0x2C,&subVendor) == noErr && subVendor == 0x106B)
+            gApTxAnt4318 = B43_TXH_PHY_ANT0;
+        SayH("  [ant] PCI subsystem vendor = ",(unsigned long)subVendor,4);
+        Say(gApTxAnt4318 == B43_TXH_PHY_ANT0 ? "  [ant] a BCM4318 here would transmit on ANT0"
+                                             : "  [ant] a BCM4318 here would transmit on ANT1");
+    }
+
     /* SPROM shadow, BAR0 + 0x1000, outside every core window. ssb writes each SPROM word
      * big-endian into il0mac, so the HIGH byte of each word comes first -- getting this backwards
      * yields a MAC with the octets pairwise swapped, which looks almost right and is not. */
