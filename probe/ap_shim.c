@@ -3954,7 +3954,13 @@ static int     gRxKeepBadOn = 0;              /* MACCTL KEEP_BAD was set for the
  * frames. It never saw one failed frame in any run, so it is also unproven as an oracle (maybe this
  * ucode drops them regardless). Either way it adds nothing, and b43 runs with it clear. The counters
  * and the snapshot section stay, reading KEEP_BAD 0; set this to 1 to measure again. */
-#define AP_RX_KEEP_BAD 0
+/* DIAGNOSTIC BUILD (PowerBook6,7 throughput): on again, to see whether frames arrive corrupted. */
+#define AP_RX_KEEP_BAD 1
+/* ...and the raw start of the first good data frames whose "CCK" SIGNAL byte is no CCK rate, plus how many
+ * unicast frames to us carried the 802.11 Retry bit (the AP sending again what we already had or missed). */
+#define AP_DIAG_ODD 8
+static UInt8   gDiagOdd[AP_DIAG_ODD][24];     /* RX header bytes 0..15, then 8 bytes at the frame offset */
+static UInt32  gDiagOddMac[AP_DIAG_ODD], gDiagOddN = 0, gDiagUni = 0, gDiagUniRetry = 0;
 
 /* ⚠ A GUARD THAT CANNOT LATCH. The shim calls Read from inside the isr, so Read re-enters this
  * fragment while Pump is still on the stack. That is expected and fine -- Read touches only the
@@ -4245,6 +4251,7 @@ static UInt32 ApShimPumpLocked(UInt32 maxFrames)
           gRxGoodLen[flen <= 200u ? 0 : flen <= 1000u ? 1 : 2]++;
           gRxGoodAnt[(ps0g & B43_RX_PHYST0_ANT) ? 1 : 0]++;
           if((ps0g & 0x0003u) == 0x0001u) gRxJssiGoodOfdm[js >> 5]++; else gRxJssiGoodCck[js >> 5]++;
+          if(MacEq(fh + 4, gShimMac)){ gDiagUni++; if(fh[1] & 0x08) gDiagUniRetry++; }
           if(MacEq(fh + 4, gShimMac)){               /* unicast to us: the MAC owes the AP an ACK */
               if(RxMacStatus(gPromptBuf) & B43_RX_MAC_RESP) gRxRespSet++; else gRxRespClear++; }
       }
@@ -4257,6 +4264,12 @@ static UInt32 ApShimPumpLocked(UInt32 maxFrames)
           else {                         /* k196: which CCK rate -- b43_plcp_get_bitrate_idx_cck's SIGNAL */
               UInt8 sig = gPromptBuf[B43_DMA0_RX_FW351_FO];
               gRxCck++;
+              if(sig != 0x0Au && sig != 0x14u && sig != 0x37u && sig != 0x6Eu && gDiagOddN < AP_DIAG_ODD){
+                  UInt32 k;
+                  for(k = 0; k < 16u; k++) gDiagOdd[gDiagOddN][k] = gPromptBuf[k];
+                  for(k = 0; k < 8u; k++)  gDiagOdd[gDiagOddN][16u + k] = gPromptBuf[B43_DMA0_RX_FW351_FO + k];
+                  gDiagOddMac[gDiagOddN] = RxMacStatus(gPromptBuf);
+                  gDiagOddN++; }
               gRxCckRate[sig == 0x0Au ? 0 : sig == 0x14u ? 1 : sig == 0x37u ? 2 : sig == 0x6Eu ? 3 : 4]++; } }
 
       if(gOtmNativeMode){
@@ -8808,6 +8821,16 @@ void ApOtmSnapshot(void)
                 PCatDec(L, gRxWalkAnt[1]); Out(L); }                           /* k198 */
             Say1("    unicast good, we ACKed     ", (unsigned long)gRxRespSet);
             Say1("    unicast good, NO ACK sent  ", (unsigned long)gRxRespClear);
+            Say1("    [diag] unicast to us       ", (unsigned long)gDiagUni);
+            Say1("    [diag] ...with Retry bit   ", (unsigned long)gDiagUniRetry);
+            {   UInt32 n, b;
+                for (n = 0; n < gDiagOddN; n++) {
+                    Str255 L; L[0] = 0; PCat(L, "    [diag] odd rx mac="); PCatHex(L, gDiagOddMac[n], 8);
+                    PCat(L, " hdr=");
+                    for (b = 0; b < 16; b++) PCatHex(L, (unsigned long)gDiagOdd[n][b], 2);
+                    PCat(L, " fo=");
+                    for (b = 16; b < 24; b++) PCatHex(L, (unsigned long)gDiagOdd[n][b], 2);
+                    Out(L); } }
             Say ("    JSSI (raw signal byte) in 32-wide buckets, 0-31 .. 224-255:");
             {   Str255 L; L[0] = 0; PCat(L, "      good OFDM ");
                 for (k = 0; k < 8; k++) { PCatDec(L, gRxJssiGoodOfdm[k]); PCat(L, " "); } Out(L); }
