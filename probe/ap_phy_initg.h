@@ -1502,10 +1502,92 @@ static void CalcNrssiThreshold(void)
  *   `phy->rev >= 2` (radio.c:689, 721, 761) and the PHY 0x0003 write on `analog >= 2` (radio.c:709).
  *   Those are the RFOVER/RFOVERVAL registers b43legacy and Apple's wl never touch on rev 1 -- the same
  *   class as RadioInit2050's override block, which is where k243 most likely froze. */
+/* b43_calc_nrssi_offset (phy_g.c, v6.6), the radio_rev 8 step of calc_nrssi_slope: finds the radio
+ * 0x7B value that brings the NRSSI reading into range. Its PHY rev >= 6 block is taken on the 4318
+ * (PHY_VER 0x3207). */
+static SInt16 NrssiRead6(void)
+{
+  SInt16 v=(SInt16)((PhyRead(0x047F)>>8)&0x003F);
+  if(v>=0x0020) v=(SInt16)(v-0x0040);
+  return v;
+}
+
+static void CalcNrssiOffset(void)
+{
+  static const UInt16 kReg[9]={0x0001,0x0811,0x0812,0x0814,0x0815,0x005A,0x0059,0x0058,0x000A};
+  static const UInt16 kR6[8]={0x002E,0x002F,0x080F,0x0810,0x0801,0x0060,0x0014,0x0478};
+  UInt16 bk[9],bk6[8],b0003,r7A,r43,saved=0xFFFF;
+  int rev6=(ssb_r16(gBus.bar0,0x03E0UL)&0x000F)>=6;
+  SInt16 v; UInt16 i;
+
+  for(i=0;i<9;i++) bk[i]=PhyRead(kReg[i]);
+  b0003=PhyRead(0x0003);
+  r7A=RadioRead(0x007A); r43=RadioRead(0x0043);
+
+  PhyMaskSet(0x0429,0x7FFF,0);
+  PhyMaskSet(0x0001,0x3FFF,0x4000);
+  PhySet(0x0811,0x000C);
+  PhyMaskSet(0x0812,0xFFF3,0x0004);
+  PhyMaskSet(0x0802,0xFFFC,0);
+  if(rev6){
+    for(i=0;i<8;i++) bk6[i]=PhyRead(kR6[i]);
+    PhyWrite(0x002E,0); PhyWrite(0x002F,0); PhyWrite(0x080F,0); PhyWrite(0x0810,0);
+    PhySet(0x0478,0x0100); PhySet(0x0801,0x0040); PhySet(0x0060,0x0040); PhySet(0x0014,0x0200); }
+  RadioSet(0x007A,0x0070);
+  RadioSet(0x007A,0x0080);
+  SsbSpinUs(30);
+
+  v=NrssiRead6();
+  if(v==31){
+    for(i=7;i>=4;i--){
+      RadioWrite(0x007B,i); SsbSpinUs(20);
+      if(NrssiRead6()<31 && saved==0xFFFF) saved=i; }
+    if(saved==0xFFFF) saved=4;
+  } else {
+    RadioMaskSet(0x007A,0x007F,0);
+    PhySet(0x0814,0x0001); PhyMaskSet(0x0815,0xFFFE,0);
+    PhySet(0x0811,0x000C); PhySet(0x0812,0x000C);
+    PhySet(0x0811,0x0030); PhySet(0x0812,0x0030);
+    PhyWrite(0x005A,0x0480); PhyWrite(0x0059,0x0810); PhyWrite(0x0058,0x000D);
+    PhySet(0x000A,0x2000);
+    PhySet(0x0814,0x0004); PhyMaskSet(0x0815,0xFFFB,0);
+    PhyMaskSet(0x0003,0xFF9F,0x0040);
+    RadioSet(0x007A,0x000F);
+    SetAllGains(3,0,1);
+    RadioMaskSet(0x0043,0x00F0,0x000F);
+    SsbSpinUs(30);
+    if(NrssiRead6()==-32){
+      for(i=0;i<4;i++){
+        RadioWrite(0x007B,i); SsbSpinUs(20);
+        if(NrssiRead6()>-31 && saved==0xFFFF) saved=i; }
+      if(saved==0xFFFF) saved=3;
+    } else saved=0;
+  }
+  RadioWrite(0x007B,saved);
+
+  if(rev6){ for(i=0;i<4;i++) PhyWrite(kR6[i],bk6[i]); }
+  PhyWrite(0x0814,bk[3]); PhyWrite(0x0815,bk[4]);
+  PhyWrite(0x005A,bk[5]); PhyWrite(0x0059,bk[6]); PhyWrite(0x0058,bk[7]);
+  PhyWrite(0x000A,bk[8]); PhyWrite(0x0003,b0003);
+  RadioWrite(0x0043,r43); RadioWrite(0x007A,r7A);
+  PhySet(0x0802,0x0003);
+  PhySet(0x0429,0x8000);
+  SetOriginalGains();
+  if(rev6){ for(i=4;i<8;i++) PhyWrite(kR6[i],bk6[i]); }
+  PhyWrite(0x0001,bk[0]); PhyWrite(0x0812,bk[2]); PhyWrite(0x0811,bk[1]);
+  SayH("    [rev8] calc_nrssi_offset: radio 0x7B = ",(unsigned long)saved,4);
+}
+
 static void CalcNrssiSlope(void)
 {
   UInt16 b0,b1,b2,b3,b4,b5,b6,b7,b8,b9;
   SInt16 n0,n1; UInt16 tmp;
+  /* radio_rev 8 on a PHY rev >= 3 (the 4318): the offset step, the extra PHY block and 0x43 = 0x1F. */
+  static const UInt16 kR3[8]={0x002E,0x002F,0x080F,0x0810,0x0801,0x0060,0x0014,0x0478};
+  UInt16 bk3[8]; int rev8=(gShimRadioRev==8U && !gShimIsV3), i3;
+  UInt16 phyRev=(UInt16)(ssb_r16(gBus.bar0,0x03E0UL)&0x000F);
+
+  if(rev8) CalcNrssiOffset();
 
   PhyMaskSet((UInt16)B43_PHY_G_CRS,0x7FFF,0);
   PhyMaskSet(0x0802,0xFFFC,0);
@@ -1515,7 +1597,12 @@ static void CalcNrssiSlope(void)
   b3=PhyRead(0x0015); b4=PhyRead(0x005A); b5=PhyRead(0x0059); b6=PhyRead(0x0058);
   b8=ssb_r16(gBus.bar0,B43_MMIO_PHY0);
   b9=ssb_r16(gBus.bar0,B43_MMIO_CHANNEL_EXT);
-  /* rev >= 3 block: NOT run */
+  if(rev8 && phyRev>=3){                       /* rev >= 3 block */
+    for(i3=0;i3<8;i3++) bk3[i3]=PhyRead(kR3[i3]);
+    PhyWrite(0x002E,0); PhyWrite(0x0810,0);
+    if(phyRev==4 || phyRev==6 || phyRev==7){ PhySet(0x0478,0x0100); PhySet(0x0801,0x0040); }
+    else if(phyRev==3 || phyRev==5) PhyMaskSet(0x0801,0xFFBF,0);
+    PhySet(0x0060,0x0040); PhySet(0x0014,0x0200); }
 
   RadioSet(0x007A,0x0070);
   SetAllGains(0,8,0);
@@ -1540,9 +1627,10 @@ static void CalcNrssiSlope(void)
     PhyMaskSet(0x0811,0xFFCF,0x0020); }
 
   SetAllGains(3,0,1);
-  /* radio_rev != 8 */
-  tmp=(UInt16)(RadioRead(0x0052)&0xFF0F); RadioWrite(0x0052,(UInt16)(tmp|0x0060));
-  tmp=(UInt16)(RadioRead(0x0043)&0xFFF0); RadioWrite(0x0043,(UInt16)(tmp|0x0009));
+  if(rev8) RadioWrite(0x0043,0x001F);
+  else {
+    tmp=(UInt16)(RadioRead(0x0052)&0xFF0F); RadioWrite(0x0052,(UInt16)(tmp|0x0060));
+    tmp=(UInt16)(RadioRead(0x0043)&0xFFF0); RadioWrite(0x0043,(UInt16)(tmp|0x0009)); }
   PhyWrite(0x005A,0x0480);
   PhyWrite(0x0059,0x0810);
   PhyWrite(0x0058,0x000D);
@@ -1558,7 +1646,7 @@ static void CalcNrssiSlope(void)
    * threshold computed from them. */
   if(n0>=-4){ gNrssi0=n1; gNrssi1=n0; }
 
-  /* rev >= 3 restore block: NOT run */
+  if(rev8 && phyRev>=3){ for(i3=0;i3<4;i3++) PhyWrite(kR3[i3],bk3[i3]); }
   if(!gShimIsV3){                              /* rev >= 2 (b43legacy radio.c:761) */
     PhyMaskSet(0x0812,0xFFCF,0);
     PhyMaskSet(0x0811,0xFFCF,0); }
@@ -1572,7 +1660,7 @@ static void CalcNrssiSlope(void)
   PhySet(0x0802,0x0003);
   SetOriginalGains();
   PhySet((UInt16)B43_PHY_G_CRS,0x8000);
-  /* rev >= 3 restore block: NOT run */
+  if(rev8 && phyRev>=3){ for(i3=4;i3<8;i3++) PhyWrite(kR3[i3],bk3[i3]); }
 
   gNrssiRestoreBad=0;
   { UInt16 r[7],w[7]; int n=0,z;
@@ -2971,6 +3059,9 @@ static int ApPhyInitG(void)
         UInt16 v=(UInt16)((bfl & B43_BFL_PACTRL)?0x8075:0x807F);
         PhyWrite((UInt16)B43_PHY_CCK(0x2E),v);
         SayH("  [flags] CCK(0x2E) = ",v,4); }
+      /* b43 phy_g.c: rev >= 6 -> CCK(0x36) top nibble = lo tx_bias, which is 0 on radio rev 8. */
+      if(gShimRadioRev==8U && (ssb_r16(gBus.bar0,0x03E0UL)&0x000F)>=6)
+        PhyMaskSet((UInt16)B43_PHY_CCK(0x36),0x0FFF,0);
       Say("  -> rev >= 2 -> CCK(0x2F) = 0x0202  (not 0x0101)");
       PhyWrite((UInt16)B43_PHY_CCK(0x2F),0x0202);
 
