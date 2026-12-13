@@ -61,7 +61,7 @@ static const ApTxRate kTxRates[] = {
 };
 #define AP_TX_NRATES       7
 #define AP_TX_RATE_START   3
-#define AP_TX_COOKIE_DATA  0xC0E0u      /* data cookies are 0xC0E0 + rate index; join/mgmt use 0xC00x */
+#define AP_TX_COOKIE_DATA  0xD000u      /* data cookies are 0xC0E0 + rate index; join/mgmt use 0xC00x */
 #define AP_ARF_UP_AFTER    10
 #define AP_ARF_DOWN_AFTER  2
 #define AP_ARF_OK_TRIES    2            /* k196: acked within this many attempts votes GOOD */
@@ -75,13 +75,17 @@ static UInt32  gTxFcHist[5];                        /* data statuses by attempt 
 
 /* One XMITSTAT_0 word -> per-rate stats + the ARF vote. b43's decode: cookie = v0 >> 16,
  * frame_count = (v0 & 0xF000) >> 12 (attempts; 0 = never sent), acked = v0 & 0x2. */
+#ifndef AP_TX_DIAG_STATUS
+#define AP_TX_DIAG_STATUS(v0) ((void)0)
+#endif
 static void ApTxRateFeedback(UInt32 v0)
 {
     UInt32 cookie = (v0 >> 16) & 0xFFFFUL, r, fc;
     int acked;
-    if((cookie & 0xFFF0UL) != AP_TX_COOKIE_DATA) return;      /* join/mgmt frames: not ours to judge */
+    if((cookie & 0xF000UL) != AP_TX_COOKIE_DATA) return;      /* join/mgmt frames: not ours to judge */
     r = cookie & 0x000FUL;
     if(r >= AP_TX_NRATES) return;
+    AP_TX_DIAG_STATUS(v0);
     fc = (v0 >> 12) & 0x0FUL;
     acked = (v0 & 0x00000002UL) != 0;
     gTxFcHist[fc >= 4 ? 4 : fc]++;
