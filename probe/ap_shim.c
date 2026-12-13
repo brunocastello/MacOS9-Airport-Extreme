@@ -1676,6 +1676,9 @@ static void ApShimCoreInitMid(void)
     /* EXPERIMENT (PowerBook6,7 TX delay): b43 writes 0x3FF. Capped to see whether the backoff window is
      * what holds a frame for milliseconds. */
     ShmWrite16Scratch(B43_SHM_SC_MAXCONT,0x3F);
+    /* EXPERIMENT: b43_set_slot_time(dev, 9). IFSSLOT (0x0684) = 510 + the slot time in us. Set
+     * unconditionally here; b43 follows the BSS's short-slot setting. */
+    ssb_w16(gBus.bar0,0x0684UL,(UInt16)(510+9));
     if(!gShimIsV3){
       ShmWrite16Shared(B43_SHM_SH_PHYTYPE,B43_PHYTYPE_G_K194);
       ShmWrite16Shared(B43_SHM_SH_PHYVER,(UInt16)gShimPhyRev); }
@@ -8949,6 +8952,8 @@ void ApOtmSnapshot(void)
         ApTbHistSay("    [diag] TX air, retried        ", &gDiagTxRetried);
         Say1("    [diag] TX over 20 ms  ", gDiagTxOver20);
         Say1("    [diag] TX over 100 ms ", gDiagTxOver100);
+        if(gBus.bar0 && ApShimWindowIsOurs())
+            Say1("    [diag] IFSSLOT (519 = 9 us) ", (unsigned long)ssb_r16(gBus.bar0,0x0684UL));
         ApTbHistSay("    TX CCMP encrypt (into cache)  ", &gTbTxEncap);
         ApTbHistSay("    TX copy staged -> ring (k200) ", &gTbTxCopy);
         ApTbHistSay("    RX ring walk + copy           ", &gTbRxWalk);

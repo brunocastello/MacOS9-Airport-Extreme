@@ -807,7 +807,7 @@ static UInt16 BuildAssocRequest(UInt8 *f,const UInt8 *myMac,const UInt8 *bssid,
     /* k217: Privacy (the WEP/WPA bit) and the RSNE below belong to an encrypted BSS only. An open AP
      * can refuse a request that sets Privacy or carries an RSNE, so both are gated on wantRsn (0 for
      * an open network, 1 for WPA2-Personal). */
-    cap = (UInt16)(ASSOC_CAP_ESS | ASSOC_CAP_SHORTPRE | (wantRsn ? ASSOC_CAP_PRIVACY : 0));
+    cap = (UInt16)(ASSOC_CAP_ESS | ASSOC_CAP_SHORTPRE | 0x0400 /* short slot */ | (wantRsn ? ASSOC_CAP_PRIVACY : 0));
     f[n++]=(UInt8)(cap & 0xFF);                   f[n++]=(UInt8)(cap >> 8);
     f[n++]=(UInt8)(ASSOC_LISTEN_INTERVAL & 0xFF); f[n++]=(UInt8)(ASSOC_LISTEN_INTERVAL >> 8);
 
