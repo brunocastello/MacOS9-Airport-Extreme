@@ -148,24 +148,6 @@ static void ApShimDumpRingToFile(void);
 
 /* 8-2d-2a: the hardware half, taken whole rather than transcribed. See the note below.
  * 8-2d-3: ap_phy_initg.h includes ap_bringup.h itself, so taking the PHY header gets both. */
-/* DIAGNOSTIC (PowerBook6,7 latency): how long a data frame takes from the doorbell to its TX status.
- * The cookie's bits 4-11 carry a sequence number, so a status finds its own post time. */
-static unsigned long gDiagTxTb[256];
-static unsigned char gDiagTxIdle[256];          /* posted with nothing else in the ring */
-static UInt32        gDiagTxSeq = 0;
-static ApTbHist      gDiagTxIdle1, gDiagTxBusy1, gDiagTxRetried;
-static unsigned long gDiagTxOver20 = 0, gDiagTxOver100 = 0;
-static void ApDiagTxStatus(unsigned long v0)
-{
-    unsigned long seq = (v0 >> 20) & 0xFFUL, fc = (v0 >> 12) & 0x0FUL, dt;
-    if((v0 & 0x40UL) || !gDiagTxTb[seq]) return;          /* intermediate, or already counted */
-    dt = ApTbNow() - gDiagTxTb[seq];
-    gDiagTxTb[seq] = 0;
-    ApTbHistAdd(fc > 1 ? &gDiagTxRetried : (gDiagTxIdle[seq] ? &gDiagTxIdle1 : &gDiagTxBusy1), dt);
-    if(gApTbPerMs && dt > 20UL * gApTbPerMs)  gDiagTxOver20++;
-    if(gApTbPerMs && dt > 100UL * gApTbPerMs) gDiagTxOver100++;
-}
-#define AP_TX_DIAG_STATUS(v0) ApDiagTxStatus(v0)
 #include "ap_eapol.h"   /* 8-4; brings ap_wait.h, ap_tx.h and the whole stack below it.
                          * ⚠⚠ AND THE PASSPHRASE. See the header -- this binary is now secret-bearing. */
 #include "ap_ndrv.h"    /* 8-11: TheDriverDescription + DoDriverIO. Shape only -- the cfrg
@@ -5151,8 +5133,7 @@ static OSStatus ApShimTxCore(const UInt8 *eth, UInt32 ethLen, int *isDhcpOut, co
     {   UInt32 r = gTxRateIdx, fb;
         if(r >= AP_TX_NRATES) r = 0;
         fb = r ? r - 1 : 0;
-        gDiagTxSeq = (gDiagTxSeq + 1) & 0xFFUL;
-        gTxLastCookie = (UInt16)(AP_TX_COOKIE_DATA | (gDiagTxSeq << 4) | r);
+        gTxLastCookie = (UInt16)(AP_TX_COOKIE_DATA + r);
         /* k200: the header is built from the STAGED frame (GenerateTxHdr351Rate only READS it: frame
          * control, duration, addr1) -- the same bytes the ring buffer is about to receive. */
         GenerateTxHdr351Rate(gTxrHdr[txBuf],gTxStage,(UInt16)encLen,gShimChannel,gTxLastCookie,
@@ -5173,8 +5154,6 @@ static OSStatus ApShimTxCore(const UInt8 *eth, UInt32 ethLen, int *isDhcpOut, co
     Op32FillDescriptorFull(gShimTxRing.base,(int)ApTxrHdrDesc(txPos) + 1,(int)AP_TXR_DESCS,
                            gTxrFrmPhys[txBuf],(UInt16)encLen,0,1,1);
     ApTxDoorbellBarrier();            /* txhdr, frame and both descriptors visible before the index */
-    gDiagTxIdle[gDiagTxSeq] = (unsigned char)(gTxr.used == 0);
-    gDiagTxTb[gDiagTxSeq] = ApTbNow() | 1UL;
     ssb_w32(gBus.bar0,gShimTxBase+B43_DMA32_TXINDEX,ApTxrTxIndex(txPos));
     ApTxrCommit(&gTxr);
     ApTbHistAdd(&gTbTxTotal, ApTbNow() - tbEntry);   /* k199: OT's call -> the card owns the frame */
@@ -8954,13 +8933,6 @@ void ApOtmSnapshot(void)
         Say1("                         TX buf write byte ", gMemWrDmaB);
         Say1("                         static write byte ", gMemWrStaB);
         ApTbHistSay("    TX total (OT call -> doorbell)", &gTbTxTotal);
-        ApTbHistSay("    [diag] TX air, idle ring, 1 try", &gDiagTxIdle1);
-        ApTbHistSay("    [diag] TX air, busy ring, 1 try", &gDiagTxBusy1);
-        ApTbHistSay("    [diag] TX air, retried        ", &gDiagTxRetried);
-        Say1("    [diag] TX over 20 ms  ", gDiagTxOver20);
-        Say1("    [diag] TX over 100 ms ", gDiagTxOver100);
-        if(gBus.bar0 && ApShimWindowIsOurs())
-            Say1("    [diag] IFSSLOT (519 = 9 us) ", (unsigned long)ssb_r16(gBus.bar0,0x0684UL));
         ApTbHistSay("    TX CCMP encrypt (into cache)  ", &gTbTxEncap);
         ApTbHistSay("    TX copy staged -> ring (k200) ", &gTbTxCopy);
         ApTbHistSay("    RX ring walk + copy           ", &gTbRxWalk);
