@@ -2096,7 +2096,9 @@ static void ApShimCoreInitTail(void)
     Say1("    SPUWKUP written = ",(unsigned long)gShimPuDelay);
 
     boardflags = (UInt32)ssb_r16(gBus.bar0,SSB_SPROM_BASE1+SPROM_BFLLO);
-    (void)BluetoothCoextEnable(boardflags);                 /* [3] */
+    /* EXPERIMENT (PowerBook6,7): [3] skipped, as b43's btcoex=0, to see whether the coexistence
+     * host flag is behind the long round trips with a Bluetooth mouse in use. */
+    Say("    [exp] Bluetooth coexistence host flag NOT set");
 
     UploadCardMacAddress(gShimMac);                         /* [4] */
     { Str255 L; L[0]=0; PCat(L,"    card MAC uploaded: ");
