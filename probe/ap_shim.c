@@ -1673,7 +1673,9 @@ static void ApShimCoreInitMid(void)
       ShmWrite16Shared(B43_SHM_SH_ACKCTSPHYCTL,ctl);
       ShmWrite16Shared(B43_SHM_SH_PRPHYCTL,ctl); }
     ShmWrite16Scratch(B43_SHM_SC_MINCONT,0xF);               /* not a B-PHY */
-    ShmWrite16Scratch(B43_SHM_SC_MAXCONT,0x3FF);
+    /* EXPERIMENT (PowerBook6,7 TX delay): b43 writes 0x3FF. Capped to see whether the backoff window is
+     * what holds a frame for milliseconds. */
+    ShmWrite16Scratch(B43_SHM_SC_MAXCONT,0x3F);
     if(!gShimIsV3){
       ShmWrite16Shared(B43_SHM_SH_PHYTYPE,B43_PHYTYPE_G_K194);
       ShmWrite16Shared(B43_SHM_SH_PHYVER,(UInt16)gShimPhyRev); }
@@ -1686,7 +1688,7 @@ static void ApShimCoreInitMid(void)
       v = ShmRead16Shared(B43_SHM_SH_SFFBLIM);   Say1("    short fb limit = ",(unsigned long)v); if(v != 3) bad++;
       v = ShmRead16Shared(B43_SHM_SH_LFFBLIM);   Say1("    long fb limit  = ",(unsigned long)v); if(v != 2) bad++;
       v = ShmRead16Scratch(B43_SHM_SC_MINCONT);  Say1("    CWmin (MINCONT)= ",(unsigned long)v); if(v != 0xF) bad++;
-      v = ShmRead16Scratch(B43_SHM_SC_MAXCONT);  Say1("    CWmax (MAXCONT)= ",(unsigned long)v); if(v != 0x3FF) bad++;
+      v = ShmRead16Scratch(B43_SHM_SC_MAXCONT);  Say1("    CWmax (MAXCONT)= ",(unsigned long)v); if(v != 0x3F) bad++;
       if(!gShimIsV3){
         v = ShmRead16Shared(B43_SHM_SH_PHYTYPE);   Say1("    PHYTYPE (2=G)  = ",(unsigned long)v); if(v != B43_PHYTYPE_G_K194) bad++;
         v = ShmRead16Shared(B43_SHM_SH_PHYVER);    Say1("    PHYVER         = ",(unsigned long)v); if(v != (UInt16)gShimPhyRev) bad++;
