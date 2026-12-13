@@ -1655,11 +1655,11 @@ static void ApShimCoreInitMid(void)
       ShmWrite16Shared(B43_SHM_SH_ACKCTSPHYCTL,ctl);
       ShmWrite16Shared(B43_SHM_SH_PRPHYCTL,ctl); }
     ShmWrite16Scratch(B43_SHM_SC_MINCONT,0xF);               /* not a B-PHY */
-    /* EXPERIMENT (PowerBook6,7 TX delay): b43 writes 0x3FF. Capped to see whether the backoff window is
-     * what holds a frame for milliseconds. */
+    /* ⚠ NOT b43, which writes 0x3FF. On a PowerBook6,7 the cap took a data frame's wait for its TX
+     * status from 39 ms to 12 ms (busy ring); why 0x3FF costs so much there is not understood. */
     ShmWrite16Scratch(B43_SHM_SC_MAXCONT,0x3F);
-    /* EXPERIMENT: b43_set_slot_time(dev, 9). IFSSLOT (0x0684) = 510 + the slot time in us. Set
-     * unconditionally here; b43 follows the BSS's short-slot setting. */
+    /* b43_set_slot_time(dev, 9). IFSSLOT (0x0684) = 510 + the slot time in us. ⚠ Set unconditionally;
+     * b43 follows the BSS's short-slot setting, so an AP serving 802.11b stations would want 20 us. */
     ssb_w16(gBus.bar0,0x0684UL,(UInt16)(510+9));
     if(!gShimIsV3){
       ShmWrite16Shared(B43_SHM_SH_PHYTYPE,B43_PHYTYPE_G_K194);
@@ -2101,9 +2101,9 @@ static void ApShimCoreInitTail(void)
     Say1("    SPUWKUP written = ",(unsigned long)gShimPuDelay);
 
     boardflags = (UInt32)ssb_r16(gBus.bar0,SSB_SPROM_BASE1+SPROM_BFLLO);
-    /* EXPERIMENT (PowerBook6,7): [3] skipped, as b43's btcoex=0, to see whether the coexistence
-     * host flag is behind the long round trips with a Bluetooth mouse in use. */
-    Say("    [exp] Bluetooth coexistence host flag NOT set");
+    /* ⚠ [3] skipped on purpose, as b43's btcoex=0: the measured PowerBook6,7 configuration has it off.
+     * Its own effect on throughput was within run-to-run noise. */
+    Say("    [3] Bluetooth coexistence host flag left clear");
 
     UploadCardMacAddress(gShimMac);                         /* [4] */
     { Str255 L; L[0]=0; PCat(L,"    card MAC uploaded: ");
